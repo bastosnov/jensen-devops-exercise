@@ -12,14 +12,14 @@ Ni ska inte lära er hela Kubernetes i den här övningen.
 
 Efter övningen ska ni kunna förklara och demonstrera:
 
-- Pods
-- Deployments
-- repliker
+- Pod
+- Deployment
+- replika
 - desired state
 - self-healing
 - high availability
-- Services
-- rolling updates
+- Service
+- rolling update
 - rollback
 
 Det viktigaste är att ni **ser** vad Kubernetes gör när ni försöker slå ut systemet.
@@ -30,48 +30,53 @@ Det viktigaste är att ni **ser** vad Kubernetes gör när ni försöker slå ut
 
 | Tid | Moment |
 | --- | --- |
-| 0–15 min | Kontrollera klustret och bygg version 1 |
-| 15–35 min | Deploya och undersök Pods och Service |
+| 0–15 min | Starta och kontrollera Minikube-klustret samt bygg version 1 |
+| 15–35 min | Skapa och undersök Pods och Service |
 | 35–65 min | Radera Pods och observera desired state |
 | 65–90 min | Skala och jämför self-healing med high availability |
 | 90–115 min | Bygg version 2 och genomför rolling update |
 | 115–135 min | Gör rollback och försök få ner tjänsten |
 | 135–150 min | Undersök events och sammanfatta |
 
-## Förberedelser
+## Förutsättningar
 
-Ni behöver Docker, `kubectl` och ett lokalt Kubernetes-kluster, exempelvis Docker Desktop Kubernetes eller Minikube.
+Innan ni börjar måste följande vara installerat:
 
-Alla kommandon ska köras från katalogen `del-2`, om inget annat anges. Kontrollera aktuell katalog och verktygen med:
+- Docker Desktop
+- Minikube
+- `kubectl`
+
+Docker Desktop ska vara startat. I den här övningen används Docker som containerverktyg och Minikube som Kubernetes-kluster. Aktivera inte Kubernetes i Docker Desktop.
+
+> **Miljö som stöds:** Övningen är utvecklad och testad för Minikube. Andra Kubernetes-miljöer, exempelvis Docker Desktop Kubernetes, Kind och k3d, stöds inte inom ramen för övningen. Instruktionerna nedan förutsätter därför att ni använder Minikube.
+
+Alla kommandon ska köras från katalogen `del-2`, om inget annat anges. Öppna en terminal i katalogen och kontrollera verktygen:
 
 ```bash
 pwd
 docker version
+minikube version
 kubectl version --client
-kubectl cluster-info
 ```
 
-**Kontrollpunkt:** Docker ska svara och `kubectl cluster-info` ska visa ett körande kluster innan ni fortsätter.
+**Kontrollpunkt:** `pwd` ska visa katalogen `del-2`. De övriga kommandona ska fungera och visa versionsinformation innan ni fortsätter.
+
+### macOS och Linux
+
+Kör kommandona som de visas i guiden. De kräver inga Bash-specifika variabler eller hjälpskript.
 
 ### Windows PowerShell
 
-På Windows rekommenderas PowerShell tillsammans med Docker Desktop. Välj ett av följande Kubernetes-kluster:
-
-1. Docker Desktop Kubernetes — enklast om det är tillgängligt i er Docker Desktop-installation.
-2. Minikube med Docker-driver:
-
-```powershell
-minikube start --driver=docker
-```
+På Windows rekommenderas PowerShell tillsammans med Docker Desktop och Minikube.
 
 Kommandona `docker`, `kubectl` och `minikube` i resten av guiden kan köras oförändrade i PowerShell.
 
 Bash-skripten i katalogen `scripts` är valfria. De kräver Git Bash eller WSL, men Windows-användare behöver inte köra dem: varje nödvändigt kommando står direkt i den här guiden.
 
-Om ni testar endpoints från PowerShell använder ni `curl.exe` i stället för `curl`, exempelvis:
+Om ni testar API-endpoints från PowerShell använder ni `curl.exe` i stället för `curl`. Ersätt `URL-FRÅN-MINIKUBE` med hela adressen som Minikube visar i avsnittet **Öppna JensenStore i webbläsaren**.
 
 ```powershell
-curl.exe http://localhost:30080/health
+curl.exe URL-FRÅN-MINIKUBE/health
 ```
 
 ---
@@ -80,7 +85,7 @@ curl.exe http://localhost:30080/health
 
 JensenStore har vuxit.
 
-API:et kör nu i tre repliker. En Kubernetes Service skickar trafik till de Pods som är redo.
+API:et kör nu med tre repliker, där varje replika är en Pod. En Service skickar trafik till de Pods som är redo.
 
 Webbsidan visar vilken Pod som hanterade den senaste requesten.
 
@@ -96,18 +101,27 @@ Er uppgift är att:
 
 ---
 
-## 1. Kontrollera Kubernetes
+## 1. Starta och kontrollera Kubernetes
 
-Kör:
+Kontrollera först att Docker Desktop är startat. Starta sedan Kubernetes-klustret:
 
 ```bash
+minikube start
+```
+
+Kommandot skapar klustret första gången. Om klustret redan finns startas det igen. Vänta tills Minikube meddelar att `kubectl` är konfigurerat för klustret.
+
+Kontrollera klustret:
+
+```bash
+minikube status
 kubectl cluster-info
 kubectl get nodes
 ```
 
 ### Titta efter
 
-Noden ska vara:
+I resultatet från `kubectl get nodes` ska nodens status vara:
 
 ```text
 Ready
@@ -121,13 +135,7 @@ Ready
 docker build -t jensenstore-api:v1 ./app
 ```
 
-### Om ni använder Docker Desktop Kubernetes
-
-Den lokala imagen brukar kunna användas direkt.
-
-### Om ni använder Minikube
-
-Ladda imagen:
+Docker-imagen finns först lokalt på datorn. Ladda därför in den i Minikube-klustret:
 
 ```bash
 minikube image load jensenstore-api:v1
@@ -135,14 +143,20 @@ minikube image load jensenstore-api:v1
 
 ---
 
-## 3. Deploya JensenStore
+## 3. Skapa Kubernetes-resurserna
 
 ```bash
 kubectl apply -f k8s/deployment.yaml
 kubectl apply -f k8s/service.yaml
 ```
 
-Kontrollera:
+Vänta tills Deploymenten är klar:
+
+```bash
+kubectl rollout status deployment/jensenstore-api
+```
+
+Kontrollera sedan resurserna:
 
 ```bash
 kubectl get deployments
@@ -153,7 +167,7 @@ kubectl get services
 ### Frågor
 
 - Hur många Pods finns?
-- Hur många repliker är önskat?
+- Hur många repliker ska Deploymenten hålla igång?
 - Varför har Pods olika namn?
 - Vilken image kör de?
 
@@ -161,48 +175,43 @@ kubectl get services
 
 ## 4. Öppna JensenStore i webbläsaren
 
-### Docker Desktop Kubernetes
+### Åtkomst till API:t
 
-Öppna:
+Applikationen exponeras av en Service av typen `NodePort`. Låt Minikube öppna tjänsten:
 
-```text
-http://localhost:30080
+```bash
+minikube service jensenstore-api
 ```
 
-Testa även:
-
-```text
-http://localhost:30080/health
-http://localhost:30080/products
-```
-
-### Minikube
-
-Starta en tunnel till Servicen:
+Om webbläsaren inte öppnas automatiskt, kör i stället:
 
 ```bash
 minikube service jensenstore-api --url
 ```
 
-Kommandot skriver ut en lokal adress, exempelvis `http://127.0.0.1:51807`. Låt terminalen vara öppen och använd adressen som kommandot visar.
+Kommandot returnerar adressen till API:t. Använd hela adressen som visas; porten väljs av Minikube och kan skilja sig mellan körningar.
 
-Testa även `/health` och `/products` genom att lägga sökvägen efter den visade adressen.
+**Låt terminalfönstret där `minikube service` körs vara öppet medan ni använder tjänsten.** Beroende på vilken driver Minikube använder kan kommandot skapa en tillfällig tunnel som stängs när kommandot avslutas.
 
-### Fallback om ni bara behöver nå applikationen
+Kommandot fortsätter att köras i terminalen medan tjänsten är öppen. Det är förväntat. Använd ett annat terminalfönster för resten av övningen.
 
-Om varken Docker Desktops NodePort eller Minikubes service-tunnel fungerar kan ni använda:
+Öppna startsidan och testa sedan `/health` och `/products` genom att lägga sökvägen efter adressen. Om Minikube exempelvis visar `http://127.0.0.1:PORT` använder ni `http://127.0.0.1:PORT/health` och `http://127.0.0.1:PORT/products`.
+
+### Alternativ om `minikube service` inte fungerar
+
+Använd endast följande alternativ om `minikube service jensenstore-api` och `minikube service jensenstore-api --url` inte fungerar:
 
 ```bash
 kubectl port-forward service/jensenstore-api 8080:80
 ```
 
-och öppna:
+Låt även detta terminalfönster vara öppet och öppna:
 
 ```text
 http://localhost:8080
 ```
 
-`kubectl port-forward` ger åtkomst till applikationen, men samma session kan fortsätta skicka trafik till en enda Pod. Använd därför inte port-forward för momentet där ni ska observera lastbalansering.
+`kubectl port-forward` ger åtkomst till applikationen, men anslutningen kan fortsätta skicka trafik till en enda Pod. **Använd därför inte `kubectl port-forward` i momentet där ni ska observera lastbalansering.**
 
 ### Titta på startsidan
 
@@ -221,9 +230,9 @@ När en annan Pod svarar markeras det tydligt på sidan.
 
 ---
 
-## 5. Se load balancing
+## 5. Observera lastbalansering
 
-Använd Docker Desktops NodePort eller adressen från `minikube service jensenstore-api --url`. Använd inte port-forward i detta moment.
+Använd webbläsaren som öppnades av `minikube service jensenstore-api`. Om ni använde alternativet `--url`, använd den returnerade adressen. Använd inte `kubectl port-forward` i detta moment.
 
 Låt sidan vara öppen i 20–30 sekunder.
 
@@ -245,24 +254,24 @@ kan växla mellan olika Pod-namn.
 
 ---
 
-## 6. Skjut ner en Pod
+## 6. Radera en Pod och observera self-healing
 
-Öppna en terminal:
+Öppna en terminal och följ förändringarna i realtid:
 
 ```bash
 kubectl get pods -w
 ```
 
-Öppna en annan:
+Öppna en andra terminal och lista aktuella Pods:
 
 ```bash
 kubectl get pods
 ```
 
-Radera en Pod:
+Välj ett namn från listan och ersätt `POD-NAMN` i kommandot nedan. Skriv inte ordet `POD-NAMN` bokstavligt.
 
 ```bash
-kubectl delete pod <pod-name>
+kubectl delete pod POD-NAMN
 ```
 
 ### Titta samtidigt på webbsidan
@@ -280,7 +289,7 @@ Vem startade den nya Podden?
 
 ---
 
-## 7. Desired State
+## 7. Desired state
 
 Kör:
 
@@ -288,15 +297,15 @@ Kör:
 kubectl get deployment jensenstore-api
 ```
 
-Ni har beskrivit:
+Deploymenten anger:
 
 ```text
-3 replicas
+3 repliker
 ```
 
 Kubernetes försöker därför hålla tre Pods igång.
 
-Radera ytterligare en Pod.
+Lista aktuella Pods, välj en av dem och radera den på samma sätt som i föregående moment.
 
 ### Fråga
 
@@ -310,11 +319,12 @@ Detta är kärnan i:
 
 ## 8. Försök slå ut flera Pods
 
-Radera två Pods efter varandra.
+Lista aktuella Pods och välj två olika Pod-namn. Ersätt `POD-NAMN-1` och `POD-NAMN-2` innan ni kör kommandona:
 
 ```bash
-kubectl delete pod <pod-1>
-kubectl delete pod <pod-2>
+kubectl get pods
+kubectl delete pod POD-NAMN-1
+kubectl delete pod POD-NAMN-2
 ```
 
 Följ:
@@ -359,7 +369,7 @@ När skulle JensenStore vilja gå från 3 till 5, 10 eller 50 repliker?
 
 ---
 
-## 10. High Availability
+## 10. High availability
 
 Återställ till tre:
 
@@ -367,7 +377,7 @@ När skulle JensenStore vilja gå från 3 till 5, 10 eller 50 repliker?
 kubectl scale deployment jensenstore-api --replicas=3
 ```
 
-Radera en Pod.
+Lista aktuella Pods och radera en av dem som i tidigare moment.
 
 Webbsidan bör fortsätta fungera eftersom andra Pods fortfarande är `Ready`.
 
@@ -377,7 +387,7 @@ Skala sedan till en:
 kubectl scale deployment jensenstore-api --replicas=1
 ```
 
-Radera den enda Podden.
+Lista aktuella Pods igen och radera den enda Podden.
 
 ### Observera
 
@@ -405,7 +415,7 @@ kubectl scale deployment jensenstore-api --replicas=3
 docker build -t jensenstore-api:v2 ./app
 ```
 
-Minikube:
+Ladda imagen i Minikube-klustret:
 
 ```bash
 minikube image load jensenstore-api:v2
@@ -421,7 +431,7 @@ via miljövariabeln i Kubernetes-manifestet.
 
 ---
 
-## 12. Rolling Update
+## 12. Rolling update
 
 Applicera:
 
@@ -490,7 +500,7 @@ Ni får fem minuter.
 Ni får:
 
 ```bash
-kubectl delete pod
+kubectl delete pod POD-NAMN
 ```
 
 Ni får inte:
@@ -516,7 +526,7 @@ Diskutera:
 
 ## 15. Undersök vad Kubernetes gjorde
 
-Testa:
+Undersök först Deploymenten och klustrets events:
 
 ```bash
 kubectl describe deployment jensenstore-api
@@ -526,19 +536,21 @@ kubectl describe deployment jensenstore-api
 kubectl get events --sort-by=.metadata.creationTimestamp
 ```
 
+Lista därefter aktuella Pods med `kubectl get pods`. Välj ett Pod-namn och ersätt `POD-NAMN` innan ni hämtar loggen:
+
 ```bash
-kubectl logs <pod-name>
+kubectl logs POD-NAMN
 ```
 
 Ni behöver inte förstå allt.
 
-Försök hitta:
+Försök hitta information om:
 
 - image
-- replica count
-- Pod status
+- antal repliker
+- Pod-status
 - events
-- container status
+- containerstatus
 
 ---
 
@@ -561,7 +573,19 @@ Diskutera:
 
 ## Städa efter övningen
 
+Ta bort den Service och Deployment som skapades i övningen:
+
 ```bash
 kubectl delete -f k8s/service.yaml
 kubectl delete deployment jensenstore-api
 ```
+
+## Stoppa Minikube
+
+När städningen är klar kan ni stoppa Minikube-klustret:
+
+```bash
+minikube stop
+```
+
+Kommandot stoppar klustret men behåller det, så att det kan startas igen med `minikube start`.
